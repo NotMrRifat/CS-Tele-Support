@@ -1,208 +1,295 @@
+/**
+ * EliteCoinSwap Support & Live Chat Ticketing Bot
+ * Fully Automated & Optimized for Vercel Serverless (Webhook Mode)
+ * No Database Required - Built with Advanced Session Logic & Context Parsing
+ */
+
 const { Telegraf } = require('telegraf');
 
 const BOT_TOKEN = process.env.BOT_TOKEN; 
 const ADMIN_GROUP_ID = process.env.ADMIN_GROUP_ID;
 
+if (!BOT_TOKEN || !ADMIN_GROUP_ID) {
+  console.error("CRITICAL ERROR: BOT_TOKEN or ADMIN_GROUP_ID is missing in Environment Variables!");
+}
+
 const bot = new Telegraf(BOT_TOKEN);
 
-// ইন-মেমোরি সেশন (শুধু রানিং ফর্ম ফিলআপের স্টেপ ট্র্যাক করার জন্য)
+// ইন-মেমোরি সেশন ম্যানেজার (Serverless ফ্রেন্ডলি রানটাইম ট্র্যাকিং)
+// সেশনের স্টেটসমূহ: 'idle' | 'ask_name' | 'ask_phone' | 'ask_issue' | 'active_chat'
 const userSessions = {};
 
-// ১. স্টার্ট মেসেজ ও মেইন মেনু
-bot.start((ctx) => {
+// কমন ইনলাইন কিবোর্ড জেনারেটর (মেইন মেনু)
+const getMainMainMenuKeyboard = () => ({
+  reply_markup: {
+    inline_keyboard: [
+      [{ text: '📊 Live Exchange Rates', callback_data: 'menu_rates' }],
+      [{ text: '⏳ Delayed / Pending Orders', callback_data: 'menu_delayed' }],
+      [{ text: '⚠️ Security & Scam Alert', callback_data: 'menu_security' }],
+      [{ text: '🧑‍💻 Talk to Agent (Create Ticket)', callback_data: 'start_ticket' }]
+    ]
+  }
+});
+
+// কমন ব্যাক টু মেনু বাটন
+const getBackToMenuKeyboard = () => ({
+  reply_markup: {
+    inline_keyboard: [
+      [{ text: '🔙 Back to Main Menu', callback_data: 'back_to_menu' }]
+    ]
+  }
+});
+
+// ১. স্টার্ট কমান্ড হ্যান্ডলার
+bot.start(async (ctx) => {
   const chatId = ctx.chat.id;
-  userSessions[chatId] = { step: 'idle' }; 
+  
+  // যদি অলরেডি অ্যাক্টিভ চ্যাট সেশনে থাকে, তাকে মেইন মেনু দেওয়া যাবে না
+  if (userSessions[chatId] && userSessions[chatId].step === 'active_chat') {
+    return ctx.reply('⚠️ You have an active support ticket open. Please send your messages here, and our agents will respond.');
+  }
 
-  return ctx.reply(
-    `👋 Welcome to EliteCoinSwap Support!\n\nI am your automated assistant. If you have questions about your BDT 🔄 USDT / Crypto exchanges, or need help with a transaction, please choose an option below to proceed:`,
-    {
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '📊 Exchange Rates & Fees', callback_data: 'rates_fees' }],
-          [{ text: '⏳ Delayed / Pending Exchange', callback_data: 'delayed_tx' }],
-          [{ text: '❓ Other Common Issues', callback_data: 'other_issues' }]
-        ]
-      }
-    }
-  );
+  // সেশন ইনিশিয়ালাইজ/রিসেট
+  userSessions[chatId] = { step: 'idle', name: '', phone: '', issue: '', threadId: null };
+
+  const welcomeText = `👋 **Welcome to EliteCoinSwap Support!**\n\n` +
+                      `I am your automated digital assistant. If you have questions about your BDT 🔄 USDT / Crypto exchanges, or need assistance with an ongoing transaction, please select an option from the menu below:`;
+
+  return ctx.replyWithMarkdown(welcomeText, getMainMainMenuKeyboard());
 });
 
-// ইনলাইন বাটন হ্যান্ডলারস
-bot.action('rates_fees', (ctx) => {
-  ctx.answerCbQuery();
-  return ctx.reply(`📊 **Exchange Rates & Fees Info**\n\nOur live exchange rates are automatically updated inside the main bot.\n\n────────────────\n❌ Still having issues?`, {
-    reply_markup: { inline_keyboard: [[{ text: '🧑‍💻 Talk to Agent (Create Ticket)', callback_data: 'start_ticket' }]] }
-  });
+// ২. ইনলাইন বাটন ক্যাটাগরি হ্যান্ডলারস (অটোমেটেড FAQ রেসপন্স)
+bot.action('menu_rates', async (ctx) => {
+  try {
+    await ctx.answerCbQuery();
+    const text = `📊 **EliteCoinSwap Live Rates & Fees**\n\n` +
+                 `• **Rates:** Our exchange rates are dynamically linked with the global market and updated every minute.\n` +
+                 `• **Fees:** All network fees (Gas fees, Tx fees) and processing charges are already included in the final amount shown in the main bot.\n\n` +
+                 `💡 _To view live rates right now, please use our main operational bot: @EliteCoinSwapBot_`;
+    await ctx.editMessageText(text, { parse_mode: 'Markdown', ...getBackToMenuKeyboard() });
+  } catch (err) { console.error(err); }
 });
 
-bot.action('delayed_tx', (ctx) => {
-  ctx.answerCbQuery();
-  return ctx.reply(`⏳ **Delayed or Pending Exchange Guide**\n\nMost exchange requests are processed within 5 to 30 minutes.\n\n💡 **What to do:** Please wait at least 30 minutes.\n\n────────────────\n❌ Still having issues after 30 minutes?`, {
-    reply_markup: { inline_keyboard: [[{ text: '🧑‍💻 Talk to Agent (Create Ticket)', callback_data: 'start_ticket' }]] }
-  });
+bot.action('menu_delayed', async (ctx) => {
+  try {
+    await ctx.answerCbQuery();
+    const text = `⏳ **Delayed or Pending Exchange Guide**\n\n` +
+                 `95% of transactions are automatically completed within **5 to 30 minutes**. If your order is pending, it could be due to:\n\n` +
+                 `1️⃣ Manual verification times of mobile banking networks (Bkash/Nagad/Rocket).\n` +
+                 `2️⃣ High blockchain network congestion (especially for BTC, ETH, USDT-ERC20).\n\n` +
+                 `💡 **Action Required:** Please wait at least **30 minutes** from your payment initiation. If it still hasn't arrived, proceed to create a support ticket.`;
+    await ctx.editMessageText(text, { parse_mode: 'Markdown', ...getBackToMenuKeyboard() });
+  } catch (err) { console.error(err); }
 });
 
-bot.action('other_issues', (ctx) => {
-  ctx.answerCbQuery();
-  return ctx.reply(`❓ **Other Common Issues**\n\nIf you have provided a wrong wallet address or faced any technical glitch, our team can manually fix it.\n\n────────────────\n❌ Need manual assistance?`, {
-    reply_markup: { inline_keyboard: [[{ text: '🧑‍💻 Talk to Agent (Create Ticket)', callback_data: 'start_ticket' }]] }
-  });
+bot.action('menu_security', async (ctx) => {
+  try {
+    await ctx.answerCbQuery();
+    const text = `⚠️ **CRITICAL SECURITY ALERT**\n\n` +
+                 `• **Official Bot Only:** Always conduct exchanges inside: @EliteCoinSwapBot.\n` +
+                 `• **No Direct Messages:** Our admins, agents, or support staff will **NEVER** message you first in private asking for money, passwords, or OTPs.\n` +
+                 `• **Scam Protection:** If someone claims to be from EliteCoinSwap and offers direct wallet transfers over private chat, report and block them immediately.`;
+    await ctx.editMessageText(text, { parse_mode: 'Markdown', ...getBackToMenuKeyboard() });
+  } catch (err) { console.error(err); }
 });
 
-// ২. টিকিট তৈরির রিকোয়েস্ট
+bot.action('back_to_menu', async (ctx) => {
+  try {
+    await ctx.answerCbQuery();
+    const welcomeText = `👋 **Welcome to EliteCoinSwap Support!**\n\nI am your automated digital assistant. Please select an option from the menu below to proceed:`;
+    await ctx.editMessageText(welcomeText, { parse_mode: 'Markdown', ...getMainMainMenuKeyboard() });
+  } catch (err) { console.error(err); }
+});
+
+// ৩. টিকেট ফ্লো প্রসেসিং (টিকিট ডুপ্লিকেট লক ফিচারসহ)
 bot.action('start_ticket', async (ctx) => {
-  ctx.answerCbQuery();
-  const chatId = ctx.chat.id;
+  try {
+    await ctx.answerCbQuery();
+    const chatId = ctx.chat.id;
 
-  // ইউজার অলরেডি কোনো টিকিট ওপেন রেখেছে কিনা তা চেক করার জন্য টেলিগ্রাম ডেসক্রিপশন হ্যাক ব্যবহার করব না, সরাসরি ফর্ম শুরু করব।
-  // তবে ফর্ম চলাকালীন ডুপ্লিকেট লক:
-  userSessions[chatId] = { step: 'ask_name', name: '', phone: '', issue: '' };
-  return ctx.reply('📝 Please enter your **Full Name**:');
+    // সিকিউরিটি লক: অলরেডি টিকিট ওপেন থাকলে নতুন টিকিট করতে দেবে না
+    if (userSessions[chatId] && userSessions[chatId].step === 'active_chat') {
+      return ctx.reply('⚠️ System Lock: You already have an active ticket open! Please just type your query here to chat with agents.');
+    }
+
+    // ফর্ম সেশন শুরু
+    userSessions[chatId] = { step: 'ask_name', name: '', phone: '', issue: '', threadId: null };
+    return ctx.replyWithMarkdown('📝 Excellent. Let\'s gather details.\n\nPlease enter your **Full Name**:');
+  } catch (err) { console.error(err); }
 });
 
-// /close কমান্ড হ্যান্ডলার (গ্রুপে অ্যাডমিন এটি ব্যবহার করবে)
+// ৪. ক্লোজ কমান্ড হ্যান্ডলার (/close) - শুধুমাত্র ফোরাম টপিকের ভেতর কাজ করবে
 bot.command('close', async (ctx) => {
+  // চেক করা যে মেসেজটি গ্রুপ/সুপারগ্রুপ থেকে এসেছে কিনা
   if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') {
     const threadId = ctx.message.message_thread_id;
     if (!threadId) return;
 
     try {
-      // টপিকের তথ্য থেকে ইউজারের আইডি বের করা
-      const forumInfo = await ctx.telegram.callApi('getForumTopicIconStickers', {}); // Dummy call to keep types safe
-      // অ্যাডমিন যখন ক্লোজ করবে, আমরা টপিকের নাম পরিবর্তন করে দেব যাতে বোঝা যায় এটি ক্লোজড
+      // টিকিট ক্লোজ করার প্রফেশনাল নোটিফিকেশন গ্রুপে পাঠানো
+      await ctx.replyWithMarkdown('🔒 **Ticket closing process initiated...**');
+
+      // ফোরাম টপিকের নাম পরিবর্তন করে CLOSED মার্ক করা
       await ctx.telegram.callApi('editForumTopic', {
         chat_id: ADMIN_GROUP_ID,
         message_thread_id: threadId,
         name: `❌ CLOSED TICKET`
       });
 
-      // টপিকটি ক্লোজ করে দেওয়া
+      // ফোরাম টপিকটি পুরোপুরি লক/ক্লোজ করে দেওয়া
       await ctx.telegram.callApi('closeForumTopic', {
         chat_id: ADMIN_GROUP_ID,
         message_thread_id: threadId
       });
 
-      return ctx.reply('✅ This ticket has been marked as CLOSED.');
+      // এই টপিকের সাথে অ্যাসোসিয়েটেড ইউজার আইডিটি খুঁজে বের করে তার সেশন রিলিজ (Idle) করে দেওয়া
+      // (অ্যাডমিন গ্রুপে আগের মেসেজ হিস্ট্রি পার্স করে ইউজারকে নোটিফাই করা)
+      if (ctx.message.reply_to_message) {
+        const replyText = ctx.message.reply_to_message.text || "";
+        const match = replyText.match(/User ID:\s*(\d+)/);
+        if (match && match[1]) {
+          const targetUserId = match[1];
+          userSessions[targetUserId] = { step: 'idle', name: '', phone: '', issue: '', threadId: null };
+          await ctx.telegram.sendMessage(targetUserId, `✅ **Your support ticket has been closed by the agent.**\n\nThank you for choosing EliteCoinSwap! If you face any new issues, type /start to open a new ticket.`);
+        }
+      }
     } catch (e) {
-      console.log(e);
+      console.error("Failed to cleanly close forum topic:", e);
+      ctx.reply('❌ Error closing the ticket. Ensure bot has Full Admin Rights in this group.');
     }
   } else {
-    // ইউজার যদি নিজে ক্লোজ করতে চায়
-    ctx.reply('⚠️ Only support agents can close an active ticket from the admin panel.');
+    ctx.reply('⚠️ Access Denied: Only authorized support agents can close tickets from the admin group.');
   }
 });
 
-// ৩. অল মেসেজ হ্যান্ডলার (সবচেয়ে গুরুত্বপূর্ণ অংশ)
+// ৫. কেন্দ্রীয় মেসেজ রাউটার (কাস্টমার ইনপুট ও অ্যাডমিন রিপ্লাই হ্যান্ডলিং)
 bot.on('message', async (ctx) => {
   const chatId = ctx.chat.id;
 
-  // 🔴 পার্ট এ: অ্যাডমিন যখন গ্রুপ টপিক থেকে রিপ্লাই দেবে
+  // 🔴 ক্যাটাগরি A: অ্যাডমিন যখন ফোরাম টপিকের ভেতর থেকে মেসেজ রি-ডাইরেক্ট করবে
   if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') {
     const threadId = ctx.message.message_thread_id;
     
-    // যদি কোনো নির্দিষ্ট টপিকের ভেতরে মেসেজ পাঠানো হয় এবং সেটি কোনো বটের মেসেজের রিপ্লাই হয়
+    // যদি নির্দিষ্ট সাব-টপিক থাকে এবং কোনো মেসেজের রিপ্লাই দেওয়া হয়
     if (threadId && ctx.message.reply_to_message) {
-      const replyText = ctx.message.reply_to_message.text || "";
+      const parentMessageText = ctx.message.reply_to_message.text || "";
       
-      // আমরা আগের পাঠানো টিকিট ডিটেইলস থেকে "User ID: 123456" লেখাটি থেকে আইডিটি খুঁজে বের করব
-      const match = replyText.match(/User ID:\s*(\d+)/);
+      // টিকিট জেনারেশন কার্ড মেসেজ থেকে রেগুলার এক্সপ্রেশন দিয়ে User ID এক্সট্র্যাক্ট করা
+      const match = parentMessageText.match(/User ID:\s*(\d+)/);
       if (match && match[1]) {
         const targetUserId = match[1];
         
-        // অ্যাডমিনের মেসেজটি টেক্সট, ফটো বা ডকুমেন্ট যাই হোক তা ইউজারের কাছে পাঠানো
         try {
+          // অ্যাডমিনের পাঠানো মেসেজের টাইপ অবজেক্ট অনুযায়ী ইউজারের ইনবক্সে পুশ করা
           if (ctx.message.text) {
-            await ctx.telegram.sendMessage(targetUserId, `🧑‍💻 **Agent:** ${ctx.message.text}`);
+            if (ctx.message.text.startsWith('/close')) return; // ইগনোর ক্লোজ কমান্ড
+            await ctx.telegram.sendMessage(targetUserId, `🧑‍💻 **EliteCoinSwap Agent:**\n\n${ctx.message.text}`);
           } else if (ctx.message.photo) {
-            await ctx.telegram.sendPhoto(targetUserId, ctx.message.photo[ctx.message.photo.length - 1].file_id, { caption: `🧑‍💻 **Agent:** ${ctx.message.caption || ''}` });
+            const highResPhotoId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
+            await ctx.telegram.sendPhoto(targetUserId, highResPhotoId, { caption: `🧑‍💻 **EliteCoinSwap Agent:**\n\n${ctx.message.caption || ''}` });
           } else if (ctx.message.document) {
-            await ctx.telegram.sendDocument(targetUserId, ctx.message.document.file_id, { caption: `🧑‍💻 **Agent:** ${ctx.message.caption || ''}` });
+            await ctx.telegram.sendDocument(targetUserId, ctx.message.document.file_id, { caption: `🧑‍💻 **EliteCoinSwap Agent:**\n\n${ctx.message.caption || ''}` });
           }
         } catch (err) {
-          ctx.reply('❌ Failed to send message. User might have blocked the bot.');
+          ctx.reply('❌ Communication Error: Could not send message to user. They might have blocked the bot.');
         }
       }
     }
     return;
   }
 
-  // 🔵 পার্ট বি: ইউজার যখন বটের ইনবক্সে মেসেজ পাঠাবে
+  // 🔵 ক্যাটাগরি B: ইউজার যখন তার ব্যক্তিগত চ্যাট ইনবক্স থেকে রেসপন্স করবে
   const session = userSessions[chatId] || { step: 'idle' };
 
-  // যদি অলরেডি একটি টিকিট ওপেন থাকে এবং ইউজার কোনো এজেন্টের সাথে কথা বলতে চায় (ফর্মের বাইরে সাধারণ মেসেজ)
+  // ফিচার ১: লাইভ চ্যাট একটিভ থাকা অবস্থায় মেসেজ ফরোয়ার্ডিং লুপ
   if (session.step === 'active_chat') {
-    // ইউজারের মেসেজটি সরাসরি তার জন্য খোলা গ্রুপ টপিকে ফরোয়ার্ড হবে
     try {
-      await ctx.telegram.sendMessage(ADMIN_GROUP_ID, `👤 **Customer:** ${ctx.message.text}`, {
-        message_thread_id: session.threadId
-      });
+      // ইউজারের মেসেজটি (টেক্সট/মিডিয়া) সরাসরি তার নির্দিষ্ট গ্রুপ ফোরাম টপিকে পুশ করা
+      if (ctx.message.text) {
+        await ctx.telegram.sendMessage(ADMIN_GROUP_ID, `👤 **Customer:** ${ctx.message.text}`, { message_thread_id: session.threadId });
+      } else if (ctx.message.photo) {
+        const photoId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
+        await ctx.telegram.sendPhoto(ADMIN_GROUP_ID, photoId, { caption: `👤 **Customer:** ${ctx.message.caption || ''}`, message_thread_id: session.threadId });
+      } else if (ctx.message.document) {
+        await ctx.telegram.sendDocument(ADMIN_GROUP_ID, ctx.message.document.file_id, { caption: `👤 **Customer:** ${ctx.message.caption || ''}`, message_thread_id: session.threadId });
+      }
     } catch (e) {
-      ctx.reply('⚠️ Direct chat forwarding is active, but we couldn\'t reach the agent topic.');
+      ctx.reply('⚠️ Error forwarding message to support staff. Please wait.');
     }
     return;
   }
 
-  // টিকিট তৈরির ফর্ম স্টেপস
+  // ফিচার ২: কাস্টম টিকিট ডেটা-কালেকশন ফর্ম উইজার্ড
   if (session.step === 'ask_name') {
     session.name = ctx.message.text;
     session.step = 'ask_phone';
-    return ctx.reply('📞 Thank you. Now please enter your **Phone Number**:');
+    return ctx.replyWithMarkdown('📞 Thank you. Now please enter your active **Phone Number**:');
   } 
   
   if (session.step === 'ask_phone') {
     session.phone = ctx.message.text;
     session.step = 'ask_issue';
-    return ctx.reply('🛠️ Please describe your **Problem/Issue** in detail:');
+    return ctx.replyWithMarkdown('🛠️ Finally, please describe your **Problem / Order Details** in full detail:');
   } 
   
   if (session.step === 'ask_issue') {
     session.issue = ctx.message.text;
 
-    ctx.reply('✅ Your ticket has been created successfully! Please wait, an agent will review your issue and reply here.');
+    // ইউজারকে টিকিট কনফার্মেশন মেসেজ প্রদান
+    await ctx.replyWithMarkdown('✅ **Your ticket has been created successfully!**\n\nAn EliteCoinSwap agent will review your case and respond to you directly inside this chat shortly. Please do not flood the chat.');
 
     try {
-      const topicTitle = `🎟️ ${session.name}`;
+      // ইউজারের নাম দিয়ে প্রফেশনাল টপিক টাইটেল তৈরি
+      const topicTitle = `🎫 ${session.name}`;
       
-      // গ্রুপে টপিক তৈরি
-      const topic = await ctx.telegram.callApi('createForumTopic', {
+      // ১. অ্যাডমিন ফোরাম গ্রুপে কাস্টম টপিক ক্রিয়েট করা
+      const topicResult = await ctx.telegram.callApi('createForumTopic', {
         chat_id: ADMIN_GROUP_ID,
         name: topicTitle
       });
 
-      const threadId = topic.message_thread_id;
+      const assignedThreadId = topicResult.message_thread_id;
 
-      // গ্রুপ টপিকে মেইন টিকিট ফরম্যাট পাঠানো (এর ভেতরের User ID লেখাটি দেখেই বট পরে রিপ্লাই চ্যাট চিলবে)
-      await ctx.telegram.sendMessage(ADMIN_GROUP_ID, 
-        `🎫 **New Support Ticket Created**\n\n` +
-        `👤 **Name:** ${session.name}\n` +
-        `📞 **Phone:** ${session.phone}\n` +
-        `🆔 **User ID:** ${chatId}\n` +
-        `📝 **Issue:** ${session.issue}\n\n` +
-        `💡 *Reply to this message to chat with customer.*\n` +
-        `🔒 *Use /close command inside this topic to finish.*`,
-        { message_thread_id: threadId }
-      );
+      // ২. নতুন তৈরি হওয়া ডেডিকেটেড টপিকে টিকিট ইনফো কার্ড সেন্ড করা
+      const ticketCard = `🎫 **NEW SUPPORT TICKET OPENED**\n` +
+                         `───────────────────\n` +
+                         `👤 **Client Name:** ${session.name}\n` +
+                         `📞 **Phone/Contact:** ${session.phone}\n` +
+                         `🆔 **User ID:** ${chatId}\n` +
+                         `🔗 **Username:** @${ctx.from.username || 'None'}\n` +
+                         `📝 **Issue Details:** ${session.issue}\n` +
+                         `───────────────────\n` +
+                         `💡 _Action: Reply directly to this card to text back the client._\n` +
+                         `🔒 _Resolve: Type /close inside this topic to end the session._`;
 
-      // সেশন আপডেট: চ্যাট লাইভ মোডে চলে গেল
-      userSessions[chatId] = { step: 'active_chat', threadId: threadId };
+      await ctx.telegram.sendMessage(ADMIN_GROUP_ID, ticketCard, { message_thread_id: assignedThreadId });
+
+      // ৩. ইউজারের সেশনকে একটিভ লাইভ চ্যাটে কনভার্ট এবং লক করে রাখা
+      userSessions[chatId] = { step: 'active_chat', threadId: assignedThreadId };
 
     } catch (error) {
-      console.error(error);
-      ctx.reply('❌ Something went wrong while connecting to the admin group.');
+      console.error("Critical error inside ticket dispatching:", error);
+      ctx.reply('❌ Core Error: Failed to open thread in Admin Group. Please check bot permissions.');
     }
     return;
   }
 
-  // যদি ইউজার এমনিতেই কোনো টেক্সট পাঠায় (মেনুর বাইরে)
+  // ইডল (Idle) মোডে জেনারেল ইনপুট রেস্ট্রিকশন
   if (session.step === 'idle') {
-    return ctx.reply('⚠️ Please use the buttons below or type /start to view options.');
+    return ctx.replyWithMarkdown('⚠️ Please click on the menu buttons or type /start to use the support system.');
   }
 });
 
+// Vercel Serverless Function Wrapper এক্সপোর্ট
 module.exports = async (req, res) => {
   if (req.method === 'POST') {
-    await bot.handleUpdate(req.body, res);
+    try {
+      await bot.handleUpdate(req.body, res);
+    } catch (err) {
+      console.error("Webhook Update Handling Error:", err);
+      res.status(500).send("Internal Server Error");
+    }
   } else {
-    res.status(200).send('Bot Status: Active');
+    res.status(200).send('EliteCoinSwap Bot Engine: Running Successfully');
   }
 };
