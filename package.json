@@ -1,0 +1,8 @@
+{
+  "name": "elitecoinswap-support-bot",
+  "version": "1.0.0",
+  "main": "api/bot.js",
+  "dependencies": {
+    "telegraf": "^4.16.3"
+  }
+}
